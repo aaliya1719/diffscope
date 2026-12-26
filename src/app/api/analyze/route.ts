@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { analyzePullRequest } from "@/lib/analysis/analyze";
+import { analyzeSymbolChanges } from "@/lib/analysis/symbols";
 import { createDemoReport } from "@/lib/demo";
 import { DiffScopeError } from "@/lib/github/errors";
 import { getPullRequestData } from "@/lib/github/client";
@@ -174,6 +175,12 @@ export async function POST(request: Request): Promise<Response> {
         analysisStartedAt,
       );
       report.repositorySnapshot = snapshot.report;
+      report.symbolChanges = analyzeSymbolChanges({
+        files: data.files,
+        patches: data.patches,
+        snapshotFiles: snapshot.files,
+        snapshotReport: snapshot.report,
+      });
       if (snapshot.report.status !== "complete") {
         report.limitations.push(
           `Repository snapshot is ${snapshot.report.status}; deterministic findings are based on the pull request diff only.`,
@@ -184,6 +191,12 @@ export async function POST(request: Request): Promise<Response> {
         data.snapshotInput,
         "invalid-resource-budget-configuration",
       );
+      report.symbolChanges = analyzeSymbolChanges({
+        files: data.files,
+        patches: data.patches,
+        snapshotFiles: [],
+        snapshotReport: report.repositorySnapshot,
+      });
       report.limitations.push(
         "Repository snapshot is unavailable because its resource-budget configuration is invalid; deterministic findings are based on the pull request diff only.",
       );

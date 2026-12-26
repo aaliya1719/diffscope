@@ -1,3 +1,5 @@
+import type { SymbolAnalysisReport } from "@/lib/analysis/symbols/types";
+
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export type Confidence = "observed" | "potential";
 
@@ -101,6 +103,7 @@ export type ReviewReport = {
   checklist: string[];
   limitations: string[];
   repositorySnapshot?: RepositorySnapshotReport;
+  symbolChanges?: SymbolAnalysisReport;
 };
 
 export type ApiErrorCode =
