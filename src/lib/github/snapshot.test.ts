@@ -417,4 +417,90 @@ describe("repository snapshot acquisition", () => {
       readSnapshotLimits({ DIFFSCOPE_SNAPSHOT_MAX_FILES: "41" }),
     ).toThrow(/DIFFSCOPE_SNAPSHOT_MAX_FILES/);
   });
+
+  it("decodes UTF-8 files larger than 1 KB when GitHub wraps Base64 every 60 characters", async () => {
+    const largeUtf8Text = Array.from(
+      { length: 40 },
+      (_, idx) => `export const line${idx} = "héllo — こんにちは";`,
+    ).join("\n");
+    const rawBytes = Buffer.from(largeUtf8Text, "utf8");
+    expect(rawBytes.byteLength).toBeGreaterThan(1024);
+
+    const wrappedBase64 = `${rawBytes
+      .toString("base64")
+      .replace(/(.{60})/g, "$1\n")
+      .trimEnd()}\n`;
+
+    const baseBlobSha = "dddddddddddddddddddddddddddddddddddddddd";
+    const headBlobSha = "ffffffffffffffffffffffffffffffffffffffff";
+    installGitHubMock({
+      baseEntries: [
+        { path: "src/large.ts", mode: "100644", type: "blob", sha: baseBlobSha, size: rawBytes.byteLength },
+      ],
+      headEntries: [
+        { path: "src/large.ts", mode: "100644", type: "blob", sha: headBlobSha, size: rawBytes.byteLength },
+      ],
+      blobs: new Map<string, Uint8Array | Response>([
+        [
+          baseBlobSha,
+          Response.json({
+            content: wrappedBase64,
+            encoding: "base64",
+            size: rawBytes.byteLength,
+          }),
+        ],
+        [
+          headBlobSha,
+          Response.json({
+            content: wrappedBase64,
+            encoding: "base64",
+            size: rawBytes.byteLength,
+          }),
+        ],
+      ]),
+    });
+
+    const result = await acquireRepositorySnapshot(
+      snapshotInput([{ filename: "src/large.ts", status: "modified" }]),
+      limits(),
+      Date.now(),
+    );
+
+    expect(result.report.reasons).toEqual([]);
+    expect(result.report.status).toBe("complete");
+    expect(result.report.blobsFetched).toBe(2);
+    expect(result.report.reasons).not.toContain("binary-or-invalid-blob-skipped");
+    expect(result.files).toHaveLength(2);
+    expect(result.files[0]?.content).toBe(largeUtf8Text);
+  });
+
+  it("rejects malformed Base64 blob payloads", async () => {
+    const malformedSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    installGitHubMock({
+      baseEntries: [
+        { path: "src/bad.ts", mode: "100644", type: "blob", sha: malformedSha, size: 12 },
+      ],
+      headEntries: [],
+      blobs: new Map<string, Uint8Array | Response>([
+        [
+          malformedSha,
+          Response.json({
+            content: "not!valid@base64",
+            encoding: "base64",
+            size: 12,
+          }),
+        ],
+      ]),
+    });
+
+    const result = await acquireRepositorySnapshot(
+      snapshotInput([{ filename: "src/bad.ts", status: "removed" }], null),
+      limits(),
+      Date.now(),
+    );
+
+    expect(result.report.status).toBe("partial");
+    expect(result.report.blobsFetched).toBe(0);
+    expect(result.report.reasons).toContain("binary-or-invalid-blob-skipped");
+  });
 });

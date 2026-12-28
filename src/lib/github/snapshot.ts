@@ -212,10 +212,12 @@ function decodeTextBlob(
 ): string | null {
   if (!value || typeof value !== "object") return null;
   const blob = value as { content?: unknown; encoding?: unknown; size?: unknown };
+  const base64Length = Math.ceil((expectedSize + 2) / 3) * 4;
+  const maxWrappedLength = base64Length + Math.ceil(base64Length / 60) * 2 + 16;
   if (
     blob.encoding !== "base64" ||
     typeof blob.content !== "string" ||
-    blob.content.length > Math.ceil((expectedSize + 2) / 3) * 4 + 16 ||
+    blob.content.length > maxWrappedLength ||
     blob.size !== expectedSize
   ) {
     return null;
