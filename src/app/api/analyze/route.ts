@@ -5,6 +5,7 @@ import {
   analyzeDependencyImpact,
 } from "@/lib/analysis/dependencies";
 import { analyzeSymbolChanges } from "@/lib/analysis/symbols";
+import { discoverRelevantTests } from "@/lib/analysis/tests";
 import { createDemoReport } from "@/lib/demo";
 import { DiffScopeError } from "@/lib/github/errors";
 import { getPullRequestData } from "@/lib/github/client";
@@ -213,6 +214,26 @@ export async function POST(request: Request): Promise<Response> {
           reasons: ["dependency-analysis-failed"],
         };
       }
+      try {
+        report.testDiscovery = discoverRelevantTests({
+          files: data.files,
+          snapshotFiles: snapshot.files,
+          snapshotReport: snapshot.report,
+          symbolChanges: report.symbolChanges,
+          dependencyImpact: report.dependencyImpact,
+          headTreePaths: snapshot.headTreePaths,
+        });
+      } catch (testError) {
+        console.warn("DiffScope test discovery failed:", testError);
+        report.testDiscovery = {
+          status: "unavailable",
+          totalRepositoryTestFiles: 0,
+          snapshotTestFilesAnalyzed: 0,
+          candidates: [],
+          missingFromSnapshot: [],
+          limitations: ["test-discovery-failed"],
+        };
+      }
       if (snapshot.report.status !== "complete") {
         report.limitations.push(
           `Repository snapshot is ${snapshot.report.status}; deterministic findings are based on the pull request diff only.`,
@@ -234,6 +255,13 @@ export async function POST(request: Request): Promise<Response> {
         snapshotFiles: [],
         snapshotReport: report.repositorySnapshot,
         symbolChanges: report.symbolChanges,
+      });
+      report.testDiscovery = discoverRelevantTests({
+        files: data.files,
+        snapshotFiles: [],
+        snapshotReport: report.repositorySnapshot,
+        symbolChanges: report.symbolChanges,
+        dependencyImpact: report.dependencyImpact,
       });
       report.limitations.push(
         "Repository snapshot is unavailable because its resource-budget configuration is invalid; deterministic findings are based on the pull request diff only.",

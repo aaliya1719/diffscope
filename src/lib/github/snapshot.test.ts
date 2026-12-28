@@ -503,4 +503,48 @@ describe("repository snapshot acquisition", () => {
     expect(result.report.blobsFetched).toBe(0);
     expect(result.report.reasons).toContain("binary-or-invalid-blob-skipped");
   });
+
+  it("prioritizes production source files ahead of test, config, and doc files when maxFiles is reached", async () => {
+    const encoder = new TextEncoder();
+    const files: Array<{ path: string; sha: string; text: string }> = [
+      { path: "README.md", sha: "a".repeat(40), text: "# Readme" },
+      { path: "src/a.test.ts", sha: "b".repeat(40), text: "it('a', () => {});" },
+      { path: "tsconfig.json", sha: "c".repeat(40), text: "{}" },
+      { path: "src/first.ts", sha: "d".repeat(40), text: "export const first = 1;" },
+      { path: "src/second.tsx", sha: "e".repeat(40), text: "export const Second = () => null;" },
+      { path: "src/b.test.ts", sha: "f".repeat(40), text: "it('b', () => {});" },
+      { path: "src/third.js", sha: "1".repeat(40), text: "export const third = 3;" },
+    ];
+
+    const entries = files.map((f) =>
+      treeEntry(f.path, f.sha, encoder.encode(f.text)),
+    );
+    const blobs = new Map<string, Uint8Array | Response>(
+      files.map((f) => [f.sha, encoder.encode(f.text)]),
+    );
+
+    installGitHubMock({
+      baseEntries: [],
+      headEntries: entries,
+      blobs,
+    });
+
+    const result = await acquireRepositorySnapshot(
+      snapshotInput(
+        files.map((f) => ({ filename: f.path, status: "added" })),
+      ),
+      limits({ maxFiles: 4 }),
+      Date.now(),
+    );
+
+    expect(result.report.status).toBe("partial");
+    expect(result.report.reasons).toContain("file-budget");
+    expect(result.report.changedPathsConsidered).toBe(4);
+    expect(result.files.map((f) => f.path)).toEqual([
+      "src/first.ts",
+      "src/second.tsx",
+      "src/third.js",
+      "src/a.test.ts",
+    ]);
+  });
 });

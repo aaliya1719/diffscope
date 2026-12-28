@@ -192,6 +192,46 @@ function reasonForIneligibleEntry(
   return null;
 }
 
+function isTestFilePath(filePath: string): boolean {
+  return /(?:^|\/)(?:__tests__|__mocks__|tests?)\/|\.(?:test|spec)\.(?:[jt]sx?|mjs|cjs)$/i.test(
+    filePath,
+  );
+}
+
+function isSupportedSourcePath(filePath: string): boolean {
+  return /\.(?:ts|tsx|js|jsx)$/i.test(filePath);
+}
+
+function isRelevantConfigPath(filePath: string): boolean {
+  const basename = filePath.split("/").at(-1)?.toLowerCase() ?? "";
+  return (
+    basename === "package.json" ||
+    basename === "tsconfig.json" ||
+    basename === "jsconfig.json" ||
+    /^tsconfig\.[^/]+\.json$/.test(basename) ||
+    /^(?:next|vitest|vite|jest|eslint|tailwind|postcss)\.config\.[^/]+$/.test(
+      basename,
+    )
+  );
+}
+
+function changedFilePriorityTier(filePath: string): number {
+  if (isTestFilePath(filePath)) return 1;
+  if (isSupportedSourcePath(filePath)) return 0;
+  if (isRelevantConfigPath(filePath)) return 2;
+  return 3;
+}
+
+function prioritizeChangedFiles(
+  files: PullRequestSnapshotInput["changedFiles"],
+): PullRequestSnapshotInput["changedFiles"] {
+  return [...files].sort(
+    (a, b) =>
+      changedFilePriorityTier(a.filename) -
+      changedFilePriorityTier(b.filename),
+  );
+}
+
 function changedPathsForFile(file: PullRequestSnapshotInput["changedFiles"][number]): {
   basePath?: string;
   headPath?: string;
@@ -286,6 +326,7 @@ export function unavailableSnapshotReport(
 export type RepositorySnapshotResult = {
   report: RepositorySnapshotReport;
   files: SnapshotFileContent[];
+  headTreePaths: string[];
 };
 
 export async function acquireRepositorySnapshot(
@@ -405,7 +446,8 @@ export async function acquireRepositorySnapshot(
   const candidates: BlobCandidate[] = [];
   if (input.changedFilesLimited) reasons.add("changed-file-list-truncated");
 
-  for (const file of input.changedFiles) {
+  const prioritizedFiles = prioritizeChangedFiles(input.changedFiles);
+  for (const file of prioritizedFiles) {
     if (!budget.considerFile()) {
       reasons.add("file-budget");
       break;
@@ -527,5 +569,9 @@ export async function acquireRepositorySnapshot(
     reasons: [...reasons],
     ...(retryAt ? { retryAt } : {}),
   };
-  return { report, files };
+  return {
+    report,
+    files,
+    headTreePaths: [...headTree.entries.keys()],
+  };
 }

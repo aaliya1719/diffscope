@@ -1,5 +1,6 @@
 import type { DependencyImpactReport } from "@/lib/analysis/dependencies/types";
 import type { SymbolAnalysisReport } from "@/lib/analysis/symbols/types";
+import type { TestDiscoveryReport } from "@/lib/analysis/tests/types";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export type Confidence = "observed" | "potential";
@@ -106,6 +107,7 @@ export type ReviewReport = {
   repositorySnapshot?: RepositorySnapshotReport;
   symbolChanges?: SymbolAnalysisReport;
   dependencyImpact?: DependencyImpactReport;
+  testDiscovery?: TestDiscoveryReport;
 };
 
 export type ApiErrorCode =
