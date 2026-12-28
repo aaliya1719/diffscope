@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { analyzePullRequest } from "@/lib/analysis/analyze";
+import {
+  DEFAULT_DEPENDENCY_LIMITS,
+  analyzeDependencyImpact,
+} from "@/lib/analysis/dependencies";
 import { analyzeSymbolChanges } from "@/lib/analysis/symbols";
 import { createDemoReport } from "@/lib/demo";
 import { DiffScopeError } from "@/lib/github/errors";
@@ -181,6 +185,34 @@ export async function POST(request: Request): Promise<Response> {
         snapshotFiles: snapshot.files,
         snapshotReport: snapshot.report,
       });
+      try {
+        report.dependencyImpact = analyzeDependencyImpact({
+          files: data.files,
+          snapshotFiles: snapshot.files,
+          snapshotReport: snapshot.report,
+          symbolChanges: report.symbolChanges,
+        });
+      } catch (depError) {
+        console.warn("DiffScope dependency impact analysis failed:", depError);
+        report.dependencyImpact = {
+          status: "unavailable",
+          filesAnalyzed: 0,
+          filesSkipped: data.files.length,
+          graph: { nodeCount: 0, edgeCount: 0, maxDepthReached: 0 },
+          summary: {
+            impactedFiles: 0,
+            impactedSymbols: 0,
+            directConsumers: 0,
+            inferredConsumers: 0,
+            unresolvedReferences: 0,
+          },
+          impactedFiles: [],
+          impactedSymbols: [],
+          unresolvedReferences: [],
+          limits: { ...DEFAULT_DEPENDENCY_LIMITS },
+          reasons: ["dependency-analysis-failed"],
+        };
+      }
       if (snapshot.report.status !== "complete") {
         report.limitations.push(
           `Repository snapshot is ${snapshot.report.status}; deterministic findings are based on the pull request diff only.`,
@@ -196,6 +228,12 @@ export async function POST(request: Request): Promise<Response> {
         patches: data.patches,
         snapshotFiles: [],
         snapshotReport: report.repositorySnapshot,
+      });
+      report.dependencyImpact = analyzeDependencyImpact({
+        files: data.files,
+        snapshotFiles: [],
+        snapshotReport: report.repositorySnapshot,
+        symbolChanges: report.symbolChanges,
       });
       report.limitations.push(
         "Repository snapshot is unavailable because its resource-budget configuration is invalid; deterministic findings are based on the pull request diff only.",
